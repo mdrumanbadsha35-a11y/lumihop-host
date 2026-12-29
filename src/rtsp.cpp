@@ -956,7 +956,7 @@ namespace rtsp_stream {
 
     // Tell the client about our supported features
     const std::uint32_t clipboard_flag = config::input.clipboard_sync && clipboard::is_supported() ? clipboard::FEATURE_FLAG : 0;
-    ss << "a=x-ss-general.featureFlags:" << (platf::get_capabilities() | platf::platform_caps::controller_model | clipboard_flag) << std::endl;
+    ss << "a=x-ss-general.featureFlags:" << (platf::get_capabilities() | platf::platform_caps::controller_model | clipboard_flag | stream::VIDEO_STATE_FEATURE_FLAG) << std::endl;
 
     // Always request new control stream encryption if the client supports it
     uint32_t encryption_flags_supported = SS_ENC_CONTROL_V2 | SS_ENC_AUDIO;

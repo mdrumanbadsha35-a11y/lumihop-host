@@ -531,6 +531,7 @@ namespace stream {
       std::uint64_t gcm_iv_counter;  ///< Counter incorporated into video AES-GCM initialization vectors.
 
       safe::mail_raw_t::event_t<bool> idr_events;  ///< Event requesting an instantaneous decoder refresh frame.
+      std::atomic<video_state_e> state;  ///< Whether video is sent. Clients pause it while nobody looks at the stream.
       safe::mail_raw_t::event_t<std::pair<int64_t, int64_t>> invalidate_ref_frames_events;  ///< Event carrying the reference-frame range to invalidate.
 
       std::unique_ptr<platf::deinit_t> qos;  ///< Lifetime guard for video-socket QoS configuration.
@@ -1278,6 +1279,21 @@ namespace stream {
       BOOST_LOG(debug) << "type [IDX_START_B]"sv;
     });
 
+    server->map(VIDEO_STATE_PACKET_TYPE, [](session_t *session, const std::string_view &payload) {
+      if (payload.empty()) {
+        return;
+      }
+      if (payload[0]) {
+        BOOST_LOG(debug) << "The client wants video again"sv;
+        auto expected = video_state_e::paused;
+        session->video.state.compare_exchange_strong(expected, video_state_e::resuming);
+        session->video.idr_events->raise(true);
+      } else {
+        BOOST_LOG(debug) << "The client paused video"sv;
+        session->video.state.store(video_state_e::paused, std::memory_order_release);
+      }
+    });
+
     server->map(clipboard::PACKET_TYPE, [](session_t *session, const std::string_view &payload) {
       if (!session->clipboard.sync) {
         return;
@@ -1755,6 +1771,20 @@ namespace stream {
    *
    * @param sock Socket used to read or write the protocol message.
    */
+  bool should_send_frame(std::atomic<video_state_e> &state, bool is_idr) {
+    const auto current = state.load(std::memory_order_acquire);
+    if (current == video_state_e::sending) {
+      return true;
+    }
+    if (current == video_state_e::paused || !is_idr) {
+      return false;
+    }
+
+    // Don't undo a pause that arrived just now
+    auto expected = video_state_e::resuming;
+    return state.compare_exchange_strong(expected, video_state_e::sending) || expected == video_state_e::sending;
+  }
+
   void videoBroadcastThread(udp::socket &sock) {
     auto shutdown_event = mail::man->event<bool>(mail::broadcast_shutdown);
     auto packets = mail::man->queue<video::packet_t>(mail::video_packets);
@@ -1788,6 +1818,9 @@ namespace stream {
       frame_network_latency_logger.first_point_now();
 
       auto *session = packet->channel_data;
+      if (!should_send_frame(session->video.state, packet->is_idr())) {
+        continue;
+      }
       auto lowseq = session->video.lowseq;
 
       std::string_view payload {(char *) packet->data(), packet->data_size()};
@@ -2563,6 +2596,7 @@ namespace stream {
       };
 
       session->video.idr_events = mail->event<bool>(mail::idr);
+      session->video.state = video_state_e::sending;
       session->video.invalidate_ref_frames_events = mail->event<std::pair<int64_t, int64_t>>(mail::invalidate_ref_frames);
       session->video.lowseq = 0;
       session->video.ping_payload = launch_session.av_ping_payload;

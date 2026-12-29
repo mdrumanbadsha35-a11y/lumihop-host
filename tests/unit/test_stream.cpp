@@ -23,6 +23,8 @@
 // local includes
 #include <src/config.h>
 #include <src/network.h>
+#include <src/rtsp.h>
+#include <src/stream.h>
 #include <src/utility.h>
 
 namespace stream {
@@ -41,6 +43,22 @@ namespace stream {
     int max_data_shards(int percentage);
   }  // namespace fec
 }  // namespace stream
+
+TEST(StreamVideoStateTests, ResumesAtIdrFrame) {
+  using enum stream::video_state_e;
+  std::atomic<stream::video_state_e> state {sending};
+  EXPECT_TRUE(stream::should_send_frame(state, false));
+
+  state = paused;
+  EXPECT_FALSE(stream::should_send_frame(state, false));
+  EXPECT_FALSE(stream::should_send_frame(state, true));
+
+  state = resuming;
+  EXPECT_FALSE(stream::should_send_frame(state, false));
+  EXPECT_TRUE(stream::should_send_frame(state, true));
+  EXPECT_EQ(state, sending);
+  EXPECT_TRUE(stream::should_send_frame(state, false));
+}
 
 /**
  * @brief Preserve the 8-bit shard limits for disabled, default, and maximum FEC.
