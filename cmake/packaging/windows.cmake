@@ -63,6 +63,11 @@ set(CPACK_PACKAGE_ICON "${CMAKE_SOURCE_DIR}\\\\sunshine.ico")
 # The name of the directory that will be created in C:/Program files/
 set(CPACK_PACKAGE_INSTALL_DIRECTORY "${CPACK_PACKAGE_NAME}")
 
+# LumiHop Host replaces an installed Sunshine. It keeps the directory, the service and the upgrade code
+# of Sunshine for that, so that the configuration and paired clients stay. Only one can be installed.
+set(CPACK_PACKAGE_NAME "LumiHop Host")
+set(CPACK_PACKAGE_VENDOR "LumiHop")
+
 # Setting components groups and dependencies
 set(CPACK_COMPONENT_GROUP_CORE_EXPANDED true)
 

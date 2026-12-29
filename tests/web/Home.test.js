@@ -40,10 +40,10 @@ async function mountHome(platform, {
     if (url === './api/logs') {
       return { text: async () => '' }
     }
-    if (url === 'https://api.github.com/repos/SunshineStream/Sunshine/releases/latest') {
+    if (url === 'https://api.github.com/repos/mdrumanbadsha35-a11y/lumihop-host/releases/latest') {
       return { json: async () => ({ tag_name: 'v2026.927.1200' }) }
     }
-    if (url === 'https://api.github.com/repos/SunshineStream/Sunshine/releases') {
+    if (url === 'https://api.github.com/repos/mdrumanbadsha35-a11y/lumihop-host/releases') {
       return { json: async () => [{ tag_name: 'v2026.927.1200', prerelease: true }] }
     }
     throw new Error(`Unexpected fetch: ${url}`)

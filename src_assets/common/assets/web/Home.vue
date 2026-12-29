@@ -202,9 +202,9 @@
           console.error('Failed to fetch permission status:', e);
         }
         console.log("Version: ", this.version.version)
-        this.githubVersion = new SunshineVersion(await fetch("https://api.github.com/repos/SunshineStream/Sunshine/releases/latest").then((r) => r.json()), null);
+        this.githubVersion = new SunshineVersion(await fetch("https://api.github.com/repos/mdrumanbadsha35-a11y/lumihop-host/releases/latest").then((r) => r.json()), null);
         console.log("GitHub Version: ", this.githubVersion.version)
-        this.preReleaseVersion = new SunshineVersion((await fetch("https://api.github.com/repos/SunshineStream/Sunshine/releases").then((r) => r.json())).find(release => release.prerelease), null);
+        this.preReleaseVersion = new SunshineVersion((await fetch("https://api.github.com/repos/mdrumanbadsha35-a11y/lumihop-host/releases").then((r) => r.json())).find(release => release.prerelease), null);
         console.log("Pre-Release Version: ", this.preReleaseVersion.version)
 
         if (this.gamepadsEnabled && (this.platform === 'windows' || this.platform === 'macos')) {
