@@ -11,7 +11,7 @@ dotnet=$(cygpath -m "$2")
 cd "$(dirname "$0")/.."
 
 [[ $version =~ ^20[0-9]{2}\.[0-9]{3,4}\.[0-9]+$ ]] || { echo "The version must look like 2026.1229.1"; exit 1; }
-[[ -z $(git status --porcelain) ]] || { echo "Commit your changes first"; exit 1; }
+[[ -z $(git -c core.autocrlf=true status --porcelain) ]] || { echo "Commit your changes first"; exit 1; }
 
 export PATH="$PATH:/c/Program Files/nodejs" DOTNET_ROLL_FORWARD=Major DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 export DOTNET_ROOT; DOTNET_ROOT=$(cygpath -w "$(dirname "$dotnet")")
