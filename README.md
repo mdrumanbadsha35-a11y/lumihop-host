@@ -1,3 +1,9 @@
+> [!IMPORTANT]
+> This is **LumiHop Host**, a modified version of [Sunshine](https://github.com/SunshineStream/Sunshine) for use with
+> [LumiHop](https://github.com/mdrumanbadsha35-a11y/lumihop). It adds clipboard synchronization on Windows
+> (the `clipboard_sync` option). It is not an official Sunshine release, and the Sunshine project doesn't support it.
+> The rest of this page is from Sunshine.
+
 <div align="center">
   <img
     src="sunshine.svg"
