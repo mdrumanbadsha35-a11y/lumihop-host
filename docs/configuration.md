@@ -1034,6 +1034,35 @@ consent prompt for directory ACLs, so the Web UI shows setup steps for correctin
     </tr>
 </table>
 
+### clipboard_sync
+
+<table>
+    <tr>
+        <td>Description</td>
+        <td colspan="2">
+            Text copied on this computer can be pasted on the connected Moonlight client, and the other way around.
+            Text that a password manager marks as private is never sent, and neither is text longer than 1 MiB.
+            <br>
+            <br>
+            Turn this off if you copy sensitive text on this computer.
+            @note{Requires a Moonlight client with clipboard support.}
+            @caution{Applies to Windows only.}
+        </td>
+    </tr>
+    <tr>
+        <td>Default</td>
+        <td colspan="2">@code{}
+            enabled
+            @endcode</td>
+    </tr>
+    <tr>
+        <td>Example</td>
+        <td colspan="2">@code{}
+            clipboard_sync = enabled
+            @endcode</td>
+    </tr>
+</table>
+
 ### keybindings
 
 <table>

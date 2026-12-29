@@ -22,6 +22,7 @@
 #include "compat/moonlight.h"
 
 // local includes
+#include "clipboard.h"
 #include "config.h"
 #include "display_device.h"
 #include "globals.h"
@@ -566,6 +567,13 @@ namespace stream {
       platf::feedback_queue_t feedback_queue;  ///< Queue of controller feedback awaiting control-channel delivery.
       safe::mail_raw_t::event_t<video::hdr_info_t> hdr_queue;  ///< Queue of HDR metadata awaiting control-channel delivery.
     } control;  ///< Runtime state for the encrypted GameStream control channel.
+
+    struct {
+      std::unique_ptr<clipboard::sync_t> sync;  ///< Clipboard watcher, or null when this client doesn't synchronize.
+      clipboard::assembler_t incoming;  ///< Text being received. Only used by the control thread.
+      std::optional<clipboard::chunker_t> outgoing;  ///< Text being sent. Only used by the control thread.
+      std::uint32_t transfer_id;  ///< Identifier of the last text sent.
+    } clipboard;  ///< Clipboard synchronization state.
 
     std::uint32_t launch_session_id;  ///< RTSP launch-session ID associated with this stream.
     std::string client_cert;  ///< PEM certificate for the paired client owning the stream.
@@ -1204,6 +1212,55 @@ namespace stream {
   }
 
   /**
+   * @brief Send text copied on the host to the client.
+   *
+   * Only a small part is in flight at any time, so that other control messages don't have to wait.
+   *
+   * @param session Active streaming session with a connected control peer.
+   * @return `true` when more is left to send.
+   */
+  bool send_clipboard(session_t *session) {
+    constexpr std::uint32_t max_in_transit = 16 * 1024;
+
+    auto &state = session->clipboard;
+    if (!state.sync) {
+      return false;
+    }
+
+    // Newer text replaces what is still being sent
+    if (auto text = state.sync->take_local()) {
+      state.outgoing.emplace(++state.transfer_id, std::move(*text));
+    }
+
+    while (state.outgoing && !state.outgoing->done()) {
+      if (session->control.peer->reliableDataInTransit >= max_in_transit) {
+        return true;
+      }
+
+      const auto chunk = state.outgoing->next();
+      control_header_v2 header;
+      header.type = util::endian::little(clipboard::PACKET_TYPE);
+      header.payloadLength = util::endian::little(static_cast<std::uint16_t>(chunk.size()));
+      std::string plaintext {reinterpret_cast<const char *>(&header), sizeof(header)};
+      plaintext += chunk;
+
+      std::array<std::uint8_t, sizeof(control_encrypted_t) + crypto::cipher::round_to_pkcs7_padded(sizeof(control_header_v2) + clipboard::HEADER_SIZE + clipboard::CHUNK_SIZE) + crypto::cipher::tag_size>
+        encrypted_payload;
+
+      const auto payload = encode_control(session, plaintext, encrypted_payload);
+      if (payload.empty() || session->broadcast_ref->control_server.send(payload, session->control.peer)) {
+        BOOST_LOG(warning) << "Couldn't send the clipboard to the client"sv;
+        state.outgoing.reset();
+        return false;
+      }
+      session->broadcast_ref->control_server.flush();
+    }
+
+    state.outgoing.reset();
+    return false;
+  }
+
+  /**
    * @brief Run the broadcast control-channel worker thread.
    *
    * @param server RTSP server instance handling the request.
@@ -1219,6 +1276,22 @@ namespace stream {
 
     server->map(packetTypes[IDX_START_B], [&](session_t *session, const std::string_view &payload) {
       BOOST_LOG(debug) << "type [IDX_START_B]"sv;
+    });
+
+    server->map(clipboard::PACKET_TYPE, [](session_t *session, const std::string_view &payload) {
+      if (!session->clipboard.sync) {
+        return;
+      }
+      if (const auto active = clipboard::parse_state(payload)) {
+        BOOST_LOG(info) << "Clipboard synchronization turned "sv << (*active ? "on"sv : "off"sv) << " by the client"sv;
+        session->clipboard.sync->set_active(*active);
+        if (!*active) {
+          session->clipboard.outgoing.reset();
+        }
+      } else if (auto text = session->clipboard.incoming.add(payload)) {
+        BOOST_LOG(debug) << "Received clipboard text ("sv << text->size() << " bytes)"sv;
+        session->clipboard.sync->set_remote(std::move(*text));
+      }
     });
 
     server->map(packetTypes[IDX_LOSS_STATS], [&](session_t *session, const std::string_view &payload) {
@@ -1359,6 +1432,7 @@ namespace stream {
     auto broadcast_shutdown_event = mail::man->event<bool>(mail::broadcast_shutdown);
     while (!shutdown_event->peek() && !broadcast_shutdown_event->peek()) {
       bool has_session_awaiting_peer = false;
+      bool is_sending_clipboard = false;
 
       {
         auto lg = server->_sessions.lock();
@@ -1414,6 +1488,8 @@ namespace stream {
 
               send_hdr_mode(session, std::move(hdr_info));
             }
+
+            is_sending_clipboard |= send_clipboard(session);
           }
 
           ++pos;
@@ -1426,7 +1502,8 @@ namespace stream {
         break;
       }
 
-      server->iterate(150ms);
+      // Acknowledgements don't end the wait, so look sooner while clipboard data waits for them
+      server->iterate(is_sending_clipboard ? 5ms : 150ms);
     }
 
     // Let all remaining connections know the server is shutting down
@@ -2383,6 +2460,7 @@ namespace stream {
       session.audioThread.join();
       BOOST_LOG(debug) << "Waiting for control to end..."sv;
       session.controlEnd.view();
+      session.clipboard.sync.reset();
       // Reset input on session stop to avoid stuck repeated keys
       BOOST_LOG(debug) << "Resetting Input..."sv;
       input::reset(session.input, session.mail);
@@ -2423,6 +2501,12 @@ namespace stream {
       session.input = input::alloc(session.mail, session.input_session_id);
       session.control.expected_peer_address = addr_string;
       BOOST_LOG(debug) << "Expecting incoming session connections from "sv << addr_string;
+
+      // The old control encryption reuses IVs after 256 messages, so the clipboard requires the new one
+      if (config::input.clipboard_sync && clipboard::is_supported() && (session.config.mlFeatureFlags & clipboard::FEATURE_FLAG) && (session.config.encryptionFlagsEnabled & SS_ENC_CONTROL_V2)) {
+        // It stays off until the client turns it on
+        session.clipboard.sync = std::make_unique<clipboard::sync_t>(clipboard::system_backend(), 200ms, false);
+      }
 
       // Insert this session into the session list
       {
@@ -2522,6 +2606,8 @@ namespace stream {
       session->audio.avRiKeyId = util::endian::big(*(std::uint32_t *) launch_session.iv.data());
       session->audio.sequenceNumber = 0;
       session->audio.timestamp = 0;
+
+      session->clipboard.transfer_id = 0;
 
       session->control.peer = nullptr;
       session->state.store(state_e::STOPPED, std::memory_order_relaxed);
