@@ -1766,11 +1766,6 @@ namespace stream {
   }
 #endif
 
-  /**
-   * @brief Run the broadcast video sender thread.
-   *
-   * @param sock Socket used to read or write the protocol message.
-   */
   bool should_send_frame(std::atomic<video_state_e> &state, bool is_idr) {
     const auto current = state.load(std::memory_order_acquire);
     if (current == video_state_e::sending) {
@@ -1785,6 +1780,11 @@ namespace stream {
     return state.compare_exchange_strong(expected, video_state_e::sending) || expected == video_state_e::sending;
   }
 
+  /**
+   * @brief Run the broadcast video sender thread.
+   *
+   * @param sock Socket used to read or write the protocol message.
+   */
   void videoBroadcastThread(udp::socket &sock) {
     auto shutdown_event = mail::man->event<bool>(mail::broadcast_shutdown);
     auto packets = mail::man->queue<video::packet_t>(mail::video_packets);
