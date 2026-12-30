@@ -20,6 +20,8 @@ export BRANCH=master BUILD_VERSION="v$version" COMMIT; COMMIT=$(git rev-parse HE
 build=build/release
 # A failed build must not leave an old installer that looks like a new one
 rm -rf "$build/LumiHop-Host-x64.msi" "$build/cpack_artifacts"
+# CMake installs WiX here each time, which fails if it is there already
+rm -rf "$build/.wix"
 cmake -B $build -G Ninja -S . -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_DOCS=OFF -DBUILD_TESTS=OFF \
   -DSUNSHINE_ASSETS_DIR=assets -DDOTNET_EXECUTABLE="$dotnet" \
   -DSUNSHINE_PUBLISHER_NAME=LumiHop \
